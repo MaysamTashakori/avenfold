@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+build/
+dist/
+*.spec.bak
+
+# Private user data — never publish
+plans/
+sample_data/
+test_run_move/
+test-*.json
+test-*.csv
+webui-*.png
+*.log
+.chrome-test/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.local
