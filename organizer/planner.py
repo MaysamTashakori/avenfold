@@ -5,6 +5,7 @@ import json
 import os
 import re
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Iterable
 
@@ -296,8 +297,21 @@ def llm_category_supported(row: dict, category: str) -> bool:
     return False
 
 
+def llm_category_structurally_possible(row: dict, category: str) -> bool:
+    """Cheap impossibility filter for any provider: a .docx can never be media,
+    a .pdf is never an installer, regardless of what any model claims."""
+    ext = row.get("ext", "").lower()
+    if category == "06_رسانه_و_تصویر":
+        return ext in IMAGE_EXTS or ext in AUDIO_EXTS or ext in VIDEO_EXTS
+    if category == "07_نرم‌افزار_و_نصب‌کننده":
+        return ext in INSTALLER_EXTS or ext == ".lnk"
+    if category == "08_فشرده‌سازی_و_نسخه‌پشتیبان":
+        return ext in ARCHIVE_EXTS
+    return True
+
+
 def apply_llm_classification(
-    rows: list[dict], model: str, max_files: int = 40, batch_size: int = 8,
+    rows: list[dict], model: str, max_files: int = 40, batch_size: int = 0,
     log=print, provider: str = "ollama", base_url: str = "", api_key: str = "",
 ) -> int:
     eligible = []
@@ -307,7 +321,8 @@ def apply_llm_classification(
         if row.get("category") == "10_محرمانه_و_کلیدها":
             continue
         # Filename-first strategy: strong rule matches do not need expensive CPU inference.
-        if row.get("confidence", 0) >= 0.70:
+        # Cloud models are fast and accurate enough to review everything.
+        if provider == "ollama" and row.get("confidence", 0) >= 0.70:
             continue
         # Local text LLMs cannot inspect image/video pixels here; media type is already known.
         if row.get("ext") in IMAGE_EXTS or row.get("ext") in AUDIO_EXTS or row.get("ext") in VIDEO_EXTS:
@@ -319,19 +334,41 @@ def apply_llm_classification(
         if len(eligible) >= max_files:
             break
 
+    if not batch_size:
+        batch_size = 8 if provider == "ollama" else 25
     eligible.sort(key=lambda r: (float(r.get("confidence", 0)), r.get("ext", ""), r.get("name", "").lower()))
-    changed = 0
+    batches = []
     for start in range(0, len(eligible), batch_size):
         batch_rows = eligible[start:start + batch_size]
         items = [{
             "id": r["id"], "kind": r["kind"], "name": r["name"], "parent": r["parent"],
             "ext": r["ext"], "size": r["size"], "excerpt": r.get("evidence", ""),
         } for r in batch_rows]
+        batches.append((start, batch_rows, items))
+
+    def fetch(items):
         try:
-            results = classify_batch(items, model=model, provider=provider, base_url=base_url, api_key=api_key)
+            return classify_batch(items, model=model, provider=provider, base_url=base_url, api_key=api_key)
         except Exception as exc:
             log(f"LLM batch failed: {exc}")
-            break
+            return []
+
+    if provider == "ollama":
+        all_results = []
+        for _, _, items in batches:
+            results = fetch(items)
+            all_results.append(results)
+            if not results:
+                break
+    else:
+        # Cloud APIs handle concurrency well; three parallel workers cut scan time sharply.
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            all_results = list(pool.map(lambda b: fetch(b[2]), batches))
+
+    changed = 0
+    for (start, batch_rows, items), results in zip(batches, all_results):
+        if not results and provider == "ollama":
+            continue
         by_id = {int(x.get("id", -1)): x for x in results if str(x.get("id", "")).lstrip("-").isdigit()}
         for row in batch_rows:
             result = by_id.get(row["id"])
@@ -353,7 +390,12 @@ def apply_llm_classification(
             # An uncertain or over-conservative LLM must not erase a reasonable rule-based category.
             if category == "99_نامشخص_و_بازبینی" and row.get("category") != "99_نامشخص_و_بازبینی" and row.get("confidence", 0) >= 0.55:
                 continue
-            if not rule_locked and category != "99_نامشخص_و_بازبینی" and not llm_category_supported(row, category):
+            # Two-level validation of model output:
+            # - structural impossibilities (a .docx called "media") are rejected for every provider;
+            # - the strict keyword-overlap guard additionally applies to the weak local model only.
+            if not rule_locked and category != "99_نامشخص_و_بازبینی" and not llm_category_structurally_possible(row, category):
+                continue
+            if provider == "ollama" and not rule_locked and category != "99_نامشخص_و_بازبینی" and not llm_category_supported(row, category):
                 continue
             row["category"] = category
             if not rule_locked or row.get("topic") in {"", "نامشخص"}:

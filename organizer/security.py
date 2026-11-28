@@ -25,8 +25,11 @@ class LocalSecurity:
         self.lock = threading.RLock()
         self.sessions: dict[str, tuple[float, str]] = {}
         self.failures: dict[str, tuple[int, float]] = {}
-        self.api_key = ""  # Deliberately memory-only: never written to disk.
         self.settings = self._load()
+        # The key is stored only in the local user-data settings file (never in the
+        # project directory, never synced anywhere) so the cloud provider survives
+        # restarts; the user explicitly opts in by saving cloud settings.
+        self.api_key = str(self.settings.get("api_key", "") or "")
 
     def _load(self) -> dict:
         if not self.path.exists():
@@ -131,6 +134,7 @@ class LocalSecurity:
             key = payload.get("api_key")
             if key is not None:
                 self.api_key = str(key).strip()
+                self.settings["api_key"] = self.api_key
             self.settings.update({
                 "provider": provider,
                 "base_url": base_url,

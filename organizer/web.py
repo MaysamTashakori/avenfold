@@ -204,10 +204,13 @@ def start_scan(payload: dict) -> dict:
         threshold = float(payload.get("threshold") or 0.65)
     except Exception:
         threshold = 0.65
+    cloud = provider != "ollama"
+    default_max = 500 if cloud else 40
+    cap = 1000 if cloud else 120
     try:
-        max_llm_files = max(0, min(120, int(payload.get("max_llm_files") or 40)))
+        max_llm_files = max(0, min(cap, int(payload.get("max_llm_files") or default_max)))
     except Exception:
-        max_llm_files = 40
+        max_llm_files = default_max
 
     job = STATE.new_job("scan", "اسکن و ساخت نقشه")
 

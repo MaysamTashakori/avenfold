@@ -182,5 +182,5 @@ Input items:
         covered = {str(obj.get("id", "")) for obj in normalized}
         missing = [item for item in items if str(item.get("id", "")) not in covered]
         for item in missing:
-            normalized.extend(classify_batch([item], model=model))
+            normalized.extend(classify_batch([item], model=model, provider=provider, base_url=base_url, api_key=api_key))
     return normalized
