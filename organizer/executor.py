@@ -46,6 +46,7 @@ def execute_plan(
     rename: bool = False,
     yes: bool = False,
     log=print,
+    progress=None,
 ) -> Path:
     if mode not in {"move", "copy"}:
         raise ValueError("mode must be move or copy")
@@ -84,8 +85,13 @@ def execute_plan(
     manifest = log_dir / f"organize-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
 
     moved = copied = skipped = errors = 0
+    total_selected = len(selected)
+    done_count = 0
     with open(manifest, "w", encoding="utf-8") as mf:
         for row, src in selected:
+            done_count += 1
+            if progress:
+                progress("move", done_count, total_selected)
             if not src.exists():
                 skipped += 1
                 log(f"SKIP missing: {row['source']}")
@@ -138,13 +144,18 @@ def execute_plan(
     return manifest
 
 
-def undo_manifest(manifest_path: str | Path, log=print) -> None:
+def undo_manifest(manifest_path: str | Path, log=print, progress=None) -> None:
     manifest_path = Path(manifest_path)
     lines = manifest_path.read_text(encoding="utf-8").splitlines()
     records = [json.loads(line) for line in lines if line.strip()]
     restored = deleted_copies = skipped = errors = 0
     conflict_dir = manifest_path.parent / "_undo_conflicts"
+    total_records = len(records)
+    undo_done = 0
     for rec in reversed(records):
+        undo_done += 1
+        if progress:
+            progress("restore", undo_done, total_records)
         src = Path(rec["source"])
         dest = Path(rec["dest"])
         try:

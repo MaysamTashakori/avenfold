@@ -13,3 +13,28 @@ html[dir=rtl]{font-family:"Vazirmatn","DM Sans",sans-serif}
 @media (max-width:550px){.intro{align-items:start;flex-direction:column}.intro h1,.page-heading h1{font-size:33px}.hero-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stat{min-height:115px}.stat strong{font-size:30px}.stat-icon{height:22px}.overview-stack{grid-template-columns:1fr}.atlas-card{min-height:330px;padding:18px}.category-line{grid-template-columns:23px minmax(95px,1fr) minmax(30px,.6fr) 24px;gap:7px;font-size:10px}.category-bars{gap:17px}.review-toolbar{padding:14px;display:grid;grid-template-columns:1fr auto}.review-toolbar .search-box{grid-column:1/-1;min-width:0}.review-toolbar select{max-width:100%;min-width:0}.filter-strip{padding:0 14px 12px}.filter-strip button{padding:7px 8px;font-size:10px}.file-row{grid-template-columns:minmax(0,1fr) 75px}.file-row select,.file-row input{font-size:10px}.review-actions{align-items:stretch;flex-direction:column}.review-actions .primary{width:100%}.agent-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.agent-card{min-height:190px;padding:15px}.agent-card h3{font-size:13px}.agent-card p{font-size:10px}.provider-choices{grid-template-columns:1fr}.auth-top{padding:0 18px}.auth-top .language-picker button{padding:5px}.auth-layout{padding:0 12px 22px}.auth-story{min-height:175px}.auth-orbit{opacity:.5}}
 @media (hover:hover) and (pointer:fine){.sidebar nav button:hover:not(.active){background:#edf4ef}.primary:hover:not(:disabled){background:#174a38}.file-row:hover{background:#fbfefa}}
 @media(prefers-reduced-motion:reduce){.bar-track span,.spinner{animation:none}.primary,.secondary,.file-row,.approve-toggle,.approve-toggle span{transition:none}}
+
+/* --- live job progress panel --- */
+.job-panel{position:fixed;bottom:22px;inset-inline-end:22px;z-index:10;width:min(380px,calc(100vw - 34px));
+  background:linear-gradient(160deg,#173c30,#0e2a20);color:#e2f4db;border-radius:14px;
+  box-shadow:0 18px 65px #0b382544;padding:18px;display:grid;gap:11px;border:1px solid #ffffff14}
+.jp-head{display:flex;align-items:center;gap:14px}
+.job-panel .jp-percent{font-size:34px;font-weight:900;letter-spacing:-.02em;line-height:1;color:#e9f7c9;
+  font-variant-numeric:tabular-nums;animation:jp-rise .25s cubic-bezier(.23,1,.32,1)}
+@keyframes jp-rise{from{transform:translateY(7px);opacity:.35}to{transform:none;opacity:1}}
+.jp-meta{display:grid;gap:2px;min-width:0}
+.job-panel .jp-meta strong{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.job-panel .jp-count{font-size:12px;color:#9fd4ae;font-variant-numeric:tabular-nums;font-weight:700}
+.jp-bar{height:7px;border-radius:99px;background:#ffffff1f;overflow:hidden}
+.jp-bar span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#37EE94,#e1f6b0);
+  transition:width .3s cubic-bezier(.23,1,.32,1)}
+.jp-indeterminate span{width:100%!important;background:linear-gradient(90deg,#37EE9440,#e1f6b0,#37EE9440);
+  background-size:200% 100%;animation:jp-sheen 1.15s linear infinite}
+@keyframes jp-sheen{from{background-position:200% 0}to{background-position:-200% 0}}
+.jp-steps{display:flex;flex-wrap:wrap;gap:6px}
+.job-panel .jp-step{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;color:#8fb99c;padding:4px 9px;
+  border-radius:99px;background:#ffffff12;transition:background .25s,color .25s}
+.job-panel .jp-step.active{background:#37EE94;color:#08231a;font-weight:700}
+.job-panel .jp-step.done{color:#d7ecc9;background:#37EE9430}
+.job-panel .jp-log{font-size:10.5px;color:#7da68c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(prefers-reduced-motion:reduce){.jp-percent,.jp-indeterminate span{animation:none}}

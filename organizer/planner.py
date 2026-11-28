@@ -320,6 +320,7 @@ def llm_category_structurally_possible(row: dict, category: str) -> bool:
 def apply_llm_classification(
     rows: list[dict], model: str, max_files: int = 40, batch_size: int = 0,
     log=print, provider: str = "ollama", base_url: str = "", api_key: str = "",
+    progress=None,
 ) -> int:
     eligible = []
     for row in rows:
@@ -353,6 +354,9 @@ def apply_llm_classification(
         } for r in batch_rows]
         batches.append((start, batch_rows, items))
 
+    if progress:
+        progress("ai", 0, len(batches))
+
     def fetch(items):
         try:
             return classify_batch(items, model=model, provider=provider, base_url=base_url, api_key=api_key)
@@ -362,15 +366,25 @@ def apply_llm_classification(
 
     if provider == "ollama":
         all_results = []
-        for _, _, items in batches:
+        for bi, (_, _, items) in enumerate(batches, start=1):
             results = fetch(items)
             all_results.append(results)
+            if progress:
+                progress("ai", bi, len(batches))
             if not results:
                 break
     else:
-        # Cloud APIs handle concurrency well; three parallel workers cut scan time sharply.
+        # Cloud APIs handle concurrency well; parallel workers cut scan time sharply.
+        from concurrent.futures import as_completed
+        all_results = [None] * len(batches)
         with ThreadPoolExecutor(max_workers=4) as pool:
-            all_results = list(pool.map(lambda b: fetch(b[2]), batches))
+            futures = {pool.submit(fetch, b[2]): i for i, b in enumerate(batches)}
+            done_batches = 0
+            for fut in as_completed(futures):
+                all_results[futures[fut]] = fut.result()
+                done_batches += 1
+                if progress:
+                    progress("ai", done_batches, len(batches))
 
     changed = 0
     for (start, batch_rows, items), results in zip(batches, all_results):
@@ -486,18 +500,26 @@ def build_plan(
     provider: str = "ollama",
     base_url: str = "",
     api_key: str = "",
+    progress=None,
 ) -> list[dict]:
     light = use_llm and provider != "ollama"
     if light:
         log("Fast cloud scan: heavy document parsing skipped; filenames carry the signal")
     rows = []
+    total_records = len(records)
     with ThreadPoolExecutor(max_workers=6) as pool:
         for row in pool.map(lambda a: _initial_row(a[0], a[1], extract_max_chars, light), enumerate(records, start=1)):
             rows.append(row)
+            if progress:
+                progress("extract", len(rows), total_records)
             if len(rows) % 100 == 0:
                 log(f"Scanned metadata/content for {len(rows)} items")
 
+    if progress:
+        progress("duplicates", 0, 1)
     dup_count = detect_exact_duplicates(rows, root)
+    if progress:
+        progress("duplicates", 1, 1)
     if dup_count:
         log(f"Exact duplicates found: {dup_count}")
     similar_count = detect_similar_filenames(rows)
@@ -509,6 +531,7 @@ def build_plan(
         llm_changed = apply_llm_classification(
             rows, model=model, max_files=max_llm_files, log=log,
             provider=provider, base_url=base_url, api_key=api_key,
+            progress=progress,
         )
         log(f"LLM refined {llm_changed} items")
 

@@ -104,6 +104,43 @@ function Stat({ icon: Icon, value, label, tone, lang }) {
     <strong>{fmt(value, lang)}</strong><span>{label}</span></div>;
 }
 
+const PHASE_ORDER = { extract: 1, duplicates: 2, ai: 3 };
+function JobPanel({ job, t, lang }) {
+  const p = job.progress || { phase: "start", current: 0, total: 0, percent: 0 };
+  const scanSteps = [["extract", FolderSearch, t.phaseExtract], ["duplicates", Files, t.phaseDuplicates], ["ai", BrainCircuit, t.phaseAi]];
+  const steps = job.kind === "execute" ? [["move", ArrowRight, t.phaseMove]]
+    : job.kind === "undo" ? [["restore", RotateCcw, t.phaseRestore]]
+    : scanSteps;
+  const indeterminate = !p.total;
+  const order = PHASE_ORDER[p.phase] || 0;
+  const percentSign = lang === "fa" || lang === "ar" ? "٪" : "%";
+  // Weighted whole-job progress: extraction is the first quarter, duplicate
+  // detection is quick, and the model pass is the bulk of the wait.
+  const PHASE_WEIGHTS = { extract: [0, 25], duplicates: [25, 5], ai: [30, 70], move: [0, 100], restore: [0, 100] };
+  const [base, span] = PHASE_WEIGHTS[p.phase] || [0, 8];
+  const overall = p.total ? Math.min(100, Math.round(base + (span * p.percent) / 100)) : 0;
+  return <div className="job-panel" role="status" aria-live="polite">
+    <div className="jp-head">
+      <span className="jp-percent" key={overall}>{indeterminate ? "…" : `${fmt(overall, lang)}${percentSign}`}</span>
+      <div className="jp-meta">
+        <strong>{job.title}</strong>
+        {p.total > 0 && <span className="jp-count">{fmt(p.current, lang)} {t.of} {fmt(p.total, lang)}</span>}
+      </div>
+    </div>
+    <div className={`jp-bar${indeterminate ? " jp-indeterminate" : ""}`}>
+      <span style={{ width: indeterminate ? "35%" : `${Math.max(overall, 2)}%` }} />
+    </div>
+    <div className="jp-steps">
+      {steps.map(([key, Icon, label]) => {
+        const stepOrder = PHASE_ORDER[key] || (key === p.phase ? 99 : 0);
+        const state = key === p.phase ? "active" : (stepOrder && order && stepOrder < order) ? "done" : "";
+        return <span key={key} className={`jp-step ${state}`}><Icon size={14} />{label}</span>;
+      })}
+    </div>
+    <span className="jp-log">{job.log?.at(-1)?.text || ""}</span>
+  </div>;
+}
+
 function Modal({ modal, close, t }) {
   if (!modal) return null;
   return <div className="modal-overlay" onMouseDown={close} role="presentation">
@@ -354,7 +391,7 @@ function App() {
     </aside>
     <div className="main-wrap"><header className="topbar"><div className="mobile-brand"><Brand small /><strong>AVENFOLD</strong></div>
       <div className="breadcrumbs">{t.workspace}<ChevronRight size={15} /><strong>{menu.find(m => m[0] === tab)?.[2]}</strong></div>
-      <div className="topbar-right"><span className="version">{t.version} 0.2</span><LanguagePicker lang={lang} setLang={setLang} />
+      <div className="topbar-right"><span className="version">{t.version} 0.4</span><LanguagePicker lang={lang} setLang={setLang} />
         <button className="avatar" title={settings?.username}>{(settings?.username || "A").slice(0, 1).toUpperCase()}</button></div></header>
       <main className="content">
         {tab === "overview" && <Overview report={report} t={t} lang={lang} navigate={navigate} scan={() => setScanOpen(true)} />}
@@ -366,7 +403,7 @@ function App() {
       </main>
       <div className="mobile-nav">{menu.map(([key, Icon, label]) => <button key={key} onClick={() => navigate(key)} className={tab === key ? "active" : ""}><Icon size={20} /><span>{label}</span></button>)}</div>
     </div>
-    {job?.status === "running" && <div className="job-panel"><div className="spinner" /><div><strong>{t.running} · {job.title}</strong><span>{job.log?.at(-1)?.text || ""}</span></div></div>}
+    {job?.status === "running" && <JobPanel job={job} t={t} lang={lang} />}
     {notice && <div className="toast" role="status"><CircleAlert size={18} />{notice}<button aria-label={t.close} onClick={() => setNotice("")}><X size={16} /></button></div>}
     <Modal modal={modal} close={() => setModal(null)} t={t} />
     {scanOpen && <div className="modal-overlay" onMouseDown={() => setScanOpen(false)}><form className="modal scan-modal" onMouseDown={e => e.stopPropagation()} onSubmit={e => {

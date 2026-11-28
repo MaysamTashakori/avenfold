@@ -1,5 +1,5 @@
 ; Avenfold installer — per-user, no admin required
-#define AppVersion "0.3.0"
+#define AppVersion "0.4.0"
 
 [Setup]
 AppId={{82E4979C-17B9-5544-85AD-2A88CE777DDC}

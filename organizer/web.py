@@ -68,6 +68,14 @@ class JobLog:
         if len(self.job["log"]) > 500:
             del self.job["log"][:-500]
 
+    def progress(self, phase: str, current: int, total: int):
+        self.job["progress"] = {
+            "phase": phase,
+            "current": int(current),
+            "total": int(total),
+            "percent": round(100 * current / total) if total else 0,
+        }
+
 
 class WebState:
     def __init__(self):
@@ -110,6 +118,7 @@ class WebState:
             "created": now(),
             "finished": None,
             "log": [],
+            "progress": {"phase": "start", "current": 0, "total": 0, "percent": 0},
             "result": {},
             "error": "",
         }
@@ -238,6 +247,7 @@ def start_scan(payload: dict) -> dict:
                 provider=provider,
                 base_url=base_url,
                 api_key=SECURITY.api_key,
+                progress=log.progress,
             )
             plans_dir().mkdir(parents=True, exist_ok=True)
             out = plans_dir() / f"organize-plan-{time.strftime('%Y%m%d-%H%M%S')}.json"
@@ -291,6 +301,7 @@ def start_execute(payload: dict) -> dict:
                 rename=False,
                 yes=True,
                 log=log,
+                progress=log.progress,
             )
             job["result"] = {"manifest": str(manifest)}
             log("انتقال تمام شد")
@@ -325,7 +336,7 @@ def start_undo(payload: dict) -> dict:
         log = JobLog(job)
         try:
             log("شروع undo")
-            undo_manifest(manifest, log=log)
+            undo_manifest(manifest, log=log, progress=log.progress)
             job["result"] = {"manifest": str(manifest)}
             log("undo تمام شد")
             STATE.finish_job(job)
@@ -769,7 +780,7 @@ def render_index() -> bytes:
 
 
 class OrganizerHandler(BaseHTTPRequestHandler):
-    server_version = "Avenfold/0.2"
+    server_version = "Avenfold/0.4"
 
     def log_message(self, fmt, *args):
         return
