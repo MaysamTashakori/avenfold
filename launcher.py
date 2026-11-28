@@ -7,8 +7,8 @@ from pathlib import Path
 
 def _error_log_path() -> Path:
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().with_name("SmartFileOrganizer-error.log")
-    return Path(__file__).resolve().with_name("SmartFileOrganizer-error.log")
+        return Path(sys.executable).resolve().with_name("Avenfold-error.log")
+    return Path(__file__).resolve().with_name("Avenfold-error.log")
 
 
 def run() -> int:

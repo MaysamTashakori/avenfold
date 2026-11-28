@@ -322,8 +322,11 @@ function App() {
     return () => clearInterval(timer);
   }, [job?.id, refresh]);
   useEffect(() => {
-    if (!auth?.authenticated) return;
-    const timer = setInterval(() => api("ping", {}).catch(() => {}), 30000);
+    if (!auth) return;
+    const timer = setInterval(() => {
+      if (auth.authenticated) api("ping", {}).catch(() => {});
+      else api("auth/status").then(r => { csrfToken = r.csrf || csrfToken; }).catch(() => {});
+    }, 30000);
     return () => clearInterval(timer);
   }, [auth]);
   async function run(operation, payload) {

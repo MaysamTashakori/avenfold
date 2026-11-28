@@ -43,13 +43,10 @@ def plans_dir() -> Path:
     try:
         import sys
         if getattr(sys, "frozen", False):
-            exe_dir = Path(sys.executable).resolve().parent
-            # In the project layout the exe lives in dist\; prefer the project's existing
-            # plans folder, but still work if the exe is copied somewhere else.
-            for candidate in (exe_dir / "plans", exe_dir.parent / "plans", Path.cwd() / "plans"):
-                if candidate.is_dir() or list(candidate.glob("*.json")):
-                    return candidate
-            return exe_dir / "plans"
+            # Installed/portable exe: plans are user data, so they belong in the user
+            # data directory — never in the install folder (wiped on upgrade) or in
+            # whatever working directory a shortcut happens to use.
+            return data_dir() / "plans"
     except Exception:
         pass
     return project_root() / "plans"
@@ -855,6 +852,7 @@ class OrganizerHandler(BaseHTTPRequestHandler):
             parsed = urlparse(self.path)
             path = parsed.path
             if path == "/api/auth/status":
+                STATE.last_ping = now()
                 csrf = SECURITY.csrf_for(self._session())
                 self._send({"configured": SECURITY.configured, "authenticated": bool(csrf), "csrf": csrf or ""})
                 return
@@ -1023,13 +1021,46 @@ def serve(port: int = 0, open_browser: bool = True) -> tuple[ThreadingHTTPServer
     return server, actual_port
 
 
+def probe_existing_server(start: int = 8765, end: int = 8799) -> int:
+    """Return the port of an already-running Avenfold server, or 0.
+
+    Keeps double-clicks on the desktop shortcut from spawning parallel
+    servers that fight over ports and plan files.
+    """
+    import http.client
+    for port in range(start, end + 1):
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=0.6)
+            conn.request("GET", "/api/auth/status")
+            response = conn.getresponse()
+            server_header = response.getheader("Server", "")
+            response.read()
+            conn.close()
+            if response.status == 200 and server_header.startswith("Avenfold/"):
+                return port
+        except OSError:
+            continue
+    return 0
+
+
 def main(port: int = 0, open_browser: bool = True) -> int:
     if os.environ.get("SMART_ORGANIZER_NO_BROWSER"):
         open_browser = False
+    if not os.environ.get("AVENFOLD_ALLOW_MULTI"):
+        existing = probe_existing_server()
+        if existing:
+            url = f"http://127.0.0.1:{existing}/"
+            if open_browser:
+                webbrowser.open(url)
+            try:
+                print(f"Avenfold already running: {url}")
+            except Exception:
+                pass
+            return 0
     server, actual_port = serve(port=port, open_browser=open_browser)
     url = f"http://127.0.0.1:{actual_port}/"
     try:
-        print(f"Smart File Organizer web UI: {url}")
+        print(f"Avenfold web UI: {url}")
     except Exception:
         pass
     try:
