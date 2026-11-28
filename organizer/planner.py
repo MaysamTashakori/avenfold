@@ -175,9 +175,16 @@ def looks_like_secret_content(text: str) -> bool:
     return bool(text and SECRET_CONTENT_RE.search(text[:4000]))
 
 
-def _initial_row(idx: int, rec: FileRecord, extract_max_chars: int) -> dict:
-    extraction = extract_text(rec.path, max_chars=extract_max_chars) if rec.kind == "file" else None
-    excerpt = extraction.text if extraction else directory_evidence(rec.path)
+HEAVY_EXTS = {".pdf", ".docx", ".xlsx", ".xlsm", ".xltx", ".xltm", ".pptx", ".doc", ".xls", ".ppt"}
+
+
+def _initial_row(idx: int, rec: FileRecord, extract_max_chars: int, light: bool = False) -> dict:
+    # Cloud scans classify from filename + extension only, so parsing heavy binary
+    # documents (PDF/Office) is pure cost: minutes of CPU for zero classification gain.
+    # Cheap plain-text extraction stays, because it feeds secret-content detection.
+    skip_heavy = light and rec.kind == "file" and rec.ext.lower() in HEAVY_EXTS
+    extraction = extract_text(rec.path, max_chars=extract_max_chars) if rec.kind == "file" and not skip_heavy else None
+    excerpt = extraction.text if extraction else ("" if rec.kind == "file" else directory_evidence(rec.path))
     secret_content = rec.kind == "file" and looks_like_secret_content(excerpt)
     if secret_content:
         excerpt = ""
@@ -205,7 +212,7 @@ def _initial_row(idx: int, rec: FileRecord, extract_max_chars: int) -> dict:
         "suggested_stem": Path(rec.name).stem,
         "action": "manual_review" if rec.kind == "dir" else "organize",
         "approved": False,
-        "extraction_status": "sensitive_content" if secret_content else (extraction.status if extraction else "directory_listing"),
+        "extraction_status": "sensitive_content" if secret_content else (extraction.status if extraction else ("skipped_fast_scan" if rec.kind == "file" else "directory_listing")),
         "evidence": excerpt[:350],
         "sha256": "",
         "duplicate_of": "",
@@ -480,11 +487,15 @@ def build_plan(
     base_url: str = "",
     api_key: str = "",
 ) -> list[dict]:
+    light = use_llm and provider != "ollama"
+    if light:
+        log("Fast cloud scan: heavy document parsing skipped; filenames carry the signal")
     rows = []
-    for idx, rec in enumerate(records, start=1):
-        rows.append(_initial_row(idx, rec, extract_max_chars))
-        if idx % 100 == 0:
-            log(f"Scanned metadata/content for {idx} items")
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for row in pool.map(lambda a: _initial_row(a[0], a[1], extract_max_chars, light), enumerate(records, start=1)):
+            rows.append(row)
+            if len(rows) % 100 == 0:
+                log(f"Scanned metadata/content for {len(rows)} items")
 
     dup_count = detect_exact_duplicates(rows, root)
     if dup_count:
